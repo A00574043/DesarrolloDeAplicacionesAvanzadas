@@ -11,7 +11,8 @@ from semantica import (
     registrar_error_semantico,
     resetear_error_semantico,
     get_error_semantico,
-    obtener_tipo_variable
+    obtener_tipo_variable,
+    obtener_direccion_variable
 )
 from cuadruplos import (
     generar_cuadruplo,
@@ -21,10 +22,17 @@ from cuadruplos import (
     pila_operadores,
     pila_operandos,
     pila_tipos,
-    fila_cuadruplos)
+    fila_cuadruplos,
+    rellenar_salto,
+    pila_saltos)
+from memoria import(
+    consultar_constante
+)
 
 #variable global
 funcion_actual = None
+num_param = 0
+nombre_func_llamada = None
 
 
 #Definición de la gramática
@@ -116,7 +124,8 @@ def p_asigna(p):
     if consulta == "error":
         registrar_error_semantico(f"La asignación de un {tipoID} con un {tipoEXP} no es posible")
     else:
-        agregar_cuadruplo(p[2], EXP, None, p[1])
+        dir_destino = obtener_direccion_variable(p[1], funcion_actual)
+        agregar_cuadruplo(p[2], EXP, None, dir_destino)
     
     
     #pila_operandos.append(p[1])
@@ -149,17 +158,28 @@ def p_imprime(p):
     pass
 
 def p_opt_imprime(p):
-    '''opt_imprime : expresion rev_imprime
-                    | LETRERO rev_imprime'''
+    '''opt_imprime : expresion punto_imprimir_expresion rev_imprime
+                    | LETRERO punto_imprimir_letrero rev_imprime'''
     
-    if isinstance(p[1], str) and p[1].startswith('"'):
-        agregar_cuadruplo("escribe", p[1], None, None)
-    else:
-        EXP = pila_operandos.pop()
-        pila_tipos.pop()
-        agregar_cuadruplo("escribe", EXP, None, None)
+    # if isinstance(p[1], str) and p[1].startswith('"'):
+    #     agregar_cuadruplo("escribe", p[1], None, None)
+    # else:
+    #     EXP = pila_operandos.pop()
+    #     pila_tipos.pop()
+    #     agregar_cuadruplo("escribe", EXP, None, None)
     
     #pass
+
+def p_punto_imprimir_expresion(p):
+    'punto_imprimir_expresion :'
+    agregar_cuadruplo("escribe", pila_operandos.pop(), None, None)
+    pila_tipos.pop()
+    pass
+
+def p_punto_imprimir_letrero(p):
+    'punto_imprimir_letrero :'
+    agregar_cuadruplo("escribe", p[-1], None, None)
+    pass
 
 #def p_opt_imprime_helper(p):
 #    'opt_imprime_helper:'
@@ -174,19 +194,61 @@ def p_rev_imprime(p):
 
 #ciclo
 def p_ciclo(p):
-    'ciclo : MIENTRAS ABRIRPARENTESIS expresion CERRARPARENTESIS HAZ cuerpo PUNTOYCOMA'
+    'ciclo : MIENTRAS ciclo_punto_prev_exp ABRIRPARENTESIS expresion ciclo_punto_post_exp CERRARPARENTESIS HAZ cuerpo ciclo_punto_regreso PUNTOYCOMA'
+    pass
+
+def p_ciclo_punto_prev_exp(p):
+    'ciclo_punto_prev_exp :'
+    pila_saltos.append(len(fila_cuadruplos))
+    pass
+
+def p_ciclo_punto_post_exp(p):
+    'ciclo_punto_post_exp :'
+    pila_saltos.append(len(fila_cuadruplos))
+    agregar_cuadruplo("GOTOF", pila_operandos.pop(),None,None)
+    pila_tipos.pop()
+    pass
+
+def p_ciclo_punto_regreso(p):
+    'ciclo_punto_regreso :'
+    rellenar_salto(pila_saltos.pop(),len(fila_cuadruplos)+1)
+    agregar_cuadruplo("GOTO",None,None,pila_saltos.pop())
     pass
 
 #-----------------------------------
 
 #condicion
 def p_condicion(p):
-    'condicion : SI ABRIRPARENTESIS expresion CERRARPARENTESIS cuerpo opt_condicion PUNTOYCOMA'
+    'condicion : SI ABRIRPARENTESIS expresion cond_punto_exp CERRARPARENTESIS cuerpo opt_condicion PUNTOYCOMA'
+    pass
+
+def p_cond_punto_exp(p):
+    'cond_punto_exp :'
+    pila_saltos.append(len(fila_cuadruplos))
+    agregar_cuadruplo("GOTOF", pila_operandos.pop(), None, None)
+    pila_tipos.pop()
     pass
 
 def p_opt_condicion(p):
-    '''opt_condicion : SINO cuerpo
-                     | empty'''
+    '''opt_condicion : SINO cond_punto_else cuerpo cond_punto_fin
+                     | empty cond_punto_no_else'''
+    pass
+
+def p_cond_punto_else(p):
+    'cond_punto_else :'
+    agregar_cuadruplo("GOTO", None, None, None)
+    rellenar_salto(pila_saltos.pop(),len(fila_cuadruplos))
+    pila_saltos.append(len(fila_cuadruplos)-1)
+    pass
+
+def p_cond_punto_fin(p):
+    'cond_punto_fin :'
+    rellenar_salto(pila_saltos.pop(), len(fila_cuadruplos))
+    pass
+
+def p_cond_punto_no_else(p):
+    'cond_punto_no_else :'
+    rellenar_salto(pila_saltos.pop(), len(fila_cuadruplos))
     pass
 
 #------------------------------------
@@ -284,7 +346,8 @@ def p_factor(p):
         if p[2] is None:
             tipo = obtener_tipo_variable(p[1], funcion_actual)
             if tipo:
-                pila_operandos.append(p[1])
+                dir = obtener_direccion_variable(p[1],funcion_actual)
+                pila_operandos.append(dir)
                 pila_tipos.append(tipo)
 
     if len(p) == 3 and p[1] in ("-", "+"):
@@ -299,7 +362,8 @@ def p_factor(p):
             tipo = "entero"
         else:
             tipo = "flotante"
-        pila_operandos.append(p[1])
+        dir = consultar_constante(p[1],tipo)
+        pila_operandos.append(dir)
         pila_tipos.append(tipo)
     #pass
 
@@ -314,13 +378,15 @@ def p_opt_factor_signo(p):
     
     if isinstance(p[1], str):
         tipo = obtener_tipo_variable(p[1], funcion_actual)
+        dir = obtener_direccion_variable(p[1], funcion_actual)
     else:
         if isinstance(p[1], int):
             tipo = "entero"
         else:
             tipo = "flotante"
+        dir = consultar_constante(p[1], tipo)
 
-    pila_operandos.append(p[1])
+    pila_operandos.append(dir)
     pila_tipos.append(tipo)
     #pass
 
@@ -334,6 +400,7 @@ def p_funcs(p):
     if p[5] is not None:
         for param in p[5]:
             agregar_parametro(p[2], param["nombre"],param["tipo"])
+    agregar_cuadruplo("ENDFUNC", None, None, None)
     funcion_actual = None
     #pass
 
@@ -375,7 +442,15 @@ def p_opt_funcs_vars(p):
 
 #llamada
 def p_llamada(p):
-    'llamada : ID ABRIRPARENTESIS opt_llamada CERRARPARENTESIS'
+    'llamada : ID llamada_era ABRIRPARENTESIS opt_llamada CERRARPARENTESIS llamada_gosub'
+    pass
+
+def p_llamada_era(p):
+    'llamada_era :'
+    global nombre_func_llamada, num_param
+    nombre_func_llamada = p[-1]
+    num_param = 0
+    agregar_cuadruplo("ERA", p[-1], None, None)
     pass
 
 def p_opt_llamada(p):
@@ -384,9 +459,23 @@ def p_opt_llamada(p):
     pass
 
 def p_opt_loop_llamada(p):
-    '''opt_loop_llamada : expresion
-                        | expresion COMA opt_loop_llamada'''
+    '''opt_loop_llamada : expresion llamada_param
+                        | expresion llamada_param COMA opt_loop_llamada'''
     pass
+
+def p_llamada_param(p):
+    'llamada_param :'
+    dir = pila_operandos.pop()
+    pila_tipos.pop()
+    global num_param
+    num_param+=1
+    agregar_cuadruplo("PARAM", dir, None, f"param{num_param}")
+    pass
+
+def p_llamada_gosub(p):
+    'llamada_gosub :'
+    global nombre_func_llamada
+    agregar_cuadruplo("GOSUB", nombre_func_llamada, None, None)
 
 #-------------------------------------
 

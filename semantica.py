@@ -1,3 +1,6 @@
+from memoria import (
+    asignar_direccion
+)
 #cubo semántico
 cubo_semantico = {
     "entero" : {
@@ -71,7 +74,8 @@ def agregar_variable_global(nombre, tipo):
     if nombre in tabla_global:
         registrar_error_semantico(f"variable '{nombre}' ya declarada")
         return False
-    tabla_global[nombre] = tipo
+    dir = asignar_direccion("global",tipo)
+    tabla_global[nombre] = {"tipo":tipo, "direccion":dir}
     return True
 
 # Agregar función al directorio
@@ -94,8 +98,9 @@ def agregar_parametro(nombre_funcion, nombre_param, tipo):
     if nombre_param in directorio_funciones[nombre_funcion]["vars_locales"]:
         registrar_error_semantico(f"parámetro '{nombre_param}' ya declarado en función '{nombre_funcion}'")
         return False
-    directorio_funciones[nombre_funcion]["parametros"].append({"nombre" : nombre_param, "tipo" : tipo})
-    directorio_funciones[nombre_funcion]["vars_locales"][nombre_param] = tipo
+    dir = asignar_direccion("local",tipo)
+    directorio_funciones[nombre_funcion]["parametros"].append({"nombre" : nombre_param, "tipo" : tipo, "direccion": dir})
+    directorio_funciones[nombre_funcion]["vars_locales"][nombre_param] = {"tipo":tipo, "direccion":dir}
     return True
 
 # Agregar variable local a una función
@@ -106,15 +111,25 @@ def agregar_variable_local(nombre_funcion, nombre_var, tipo):
     if nombre_var in directorio_funciones[nombre_funcion]["vars_locales"]:
         registrar_error_semantico(f"variable local '{nombre_var}' ya declarada en función '{nombre_funcion}'")
         return False
-    directorio_funciones[nombre_funcion]["vars_locales"][nombre_var] = tipo
+    dir = asignar_direccion("local",tipo)
+    directorio_funciones[nombre_funcion]["vars_locales"][nombre_var] = {"tipo":tipo, "direccion":dir}
     return True
 
 #Obtener tipo de variable
 def obtener_tipo_variable(nombre, funcion_actual):
     if funcion_actual and nombre in directorio_funciones [funcion_actual]["vars_locales"]:
-        return directorio_funciones[funcion_actual]["vars_locales"][nombre]
+        return directorio_funciones[funcion_actual]["vars_locales"][nombre]["tipo"]
     if nombre in tabla_global:
-        return tabla_global[nombre]
+        return tabla_global[nombre]["tipo"]
+    else:
+        registrar_error_semantico(f"variable '{nombre}' no declarada")
+        return None
+    
+def obtener_direccion_variable(nombre, funcion_actual):
+    if funcion_actual and nombre in directorio_funciones [funcion_actual]["vars_locales"]:
+        return directorio_funciones[funcion_actual]["vars_locales"][nombre]["direccion"]
+    if nombre in tabla_global:
+        return tabla_global[nombre]["direccion"]
     else:
         registrar_error_semantico(f"variable '{nombre}' no declarada")
         return None

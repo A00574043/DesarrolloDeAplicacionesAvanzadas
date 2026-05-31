@@ -1,26 +1,30 @@
 from collections import deque
 from semantica import consultar_cubo, registrar_error_semantico
+from memoria import (
+    asignar_direccion,
+    resetear_locales
+)
 
 # Pilas
 pila_operandos = []
 pila_operadores = []
 pila_tipos = []
+pila_saltos = []
 
 # Fila de cuadruplos
-fila_cuadruplos = deque()
+fila_cuadruplos = []
 
 # Contador para temporales
-contador_temporales = 0
+# contador_temporales = 0
 
 # Nuevo temporal
-def nuevo_temporal():
-    global contador_temporales
-    contador_temporales += 1
-    return f"t{contador_temporales}"
+def nuevo_temporal(tipo):
+    dir = asignar_direccion("temporal", tipo)
+    return dir
 
 # Agregar cuadruplo a la fila
 def agregar_cuadruplo(operador, operando1, operando2, resultado):
-    cuadruplo = (operador, operando1, operando2, resultado)
+    cuadruplo = [operador, operando1, operando2, resultado]
     fila_cuadruplos.append(cuadruplo)
 
 # Imprimir cuadruplos
@@ -40,17 +44,19 @@ def generar_cuadruplo():
     if tipo_resultado == "error":
         registrar_error_semantico(f"Operación {tipo_izq} {operador} {tipo_der} no válida")
     else:
-        temp = nuevo_temporal()
+        temp = nuevo_temporal(tipo_resultado)
         agregar_cuadruplo(operador, operando_izq, operando_der, temp)
         pila_operandos.append(temp)
         pila_tipos.append(tipo_resultado)
 
+def rellenar_salto(indice, destino):
+    fila_cuadruplos[indice][3] = destino
 
 # Resetear cuadruplos
 def resetear_cuadruplos():
-    global contador_temporales
-    contador_temporales = 0
+    resetear_locales()
     pila_operandos.clear()
     pila_operadores.clear()
     pila_tipos.clear()
     fila_cuadruplos.clear()
+    pila_saltos.clear()
