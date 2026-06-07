@@ -86,9 +86,18 @@ def agregar_funcion(nombre, tipo_retorno):
     directorio_funciones[nombre] = {
         "tipo_retorno": tipo_retorno,
         "parametros": [],
-        "vars_locales": {}
+        "vars_locales": {},
+        "direccion_inicio": None,
+        "direccion_retorno": None
     }
     return True
+
+def obtener_tipo_retorno(nombre_funcion):
+    if nombre_funcion in directorio_funciones:
+        return directorio_funciones[nombre_funcion]["tipo_retorno"]
+    else:
+        registrar_error_semantico(f"función '{nombre_funcion}' no declarada")
+        return None
 
 # Agregar parámetro a una función
 def agregar_parametro(nombre_funcion, nombre_param, tipo):

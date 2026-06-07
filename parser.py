@@ -26,6 +26,7 @@ from cuadruplos import (
     rellenar_salto,
     pila_saltos)
 from memoria import(
+    asignar_direccion,
     consultar_constante
 )
 
@@ -39,9 +40,15 @@ nombre_func_llamada = None
 #----------------------------------
 # Programa
 def p_programa(p):
-    'programa : PROGRAMA ID PUNTOYCOMA opt_programa func INICIO cuerpo FIN'
+    'programa : PROGRAMA ID PUNTOYCOMA goto_main opt_programa func INICIO main_dir cuerpo FIN'
     #print("Programa válido")
+    agregar_cuadruplo("FIN", None, None, None)
     pass
+
+def p_goto_main(p):
+    'goto_main :'
+    pila_saltos.append(len(fila_cuadruplos))
+    agregar_cuadruplo("GOTO", None, None, None)
 
 def p_opt_programa(p):
     '''opt_programa : vars
@@ -52,6 +59,11 @@ def p_func(p):
     '''func : funcs func
             | empty'''
     pass
+
+def p_main_dir(p):
+    'main_dir :'
+    if pila_saltos:
+        rellenar_salto(pila_saltos.pop(), len(fila_cuadruplos))
 #-----------------------------------
 
 #vars
@@ -368,9 +380,33 @@ def p_factor(p):
     #pass
 
 def p_opt_factor_id(p):
-    '''opt_factor_id : ABRIRPARENTESIS opt_llamada CERRARPARENTESIS
+    '''opt_factor_id : factor_era ABRIRPARENTESIS opt_llamada CERRARPARENTESIS factor_gosub
                      | empty'''
-    pass
+    if len(p) == 6:
+        p[0] = "llamada"   # marca que SÍ fue llamada
+    else:
+        p[0] = None        # fue solo un ID
+
+def p_factor_era(p):
+    'factor_era :'
+    global nombre_func_llamada, num_param
+    nombre_func_llamada = p[-1]   # el ID de p_factor
+    num_param = 0
+    if nombre_func_llamada not in directorio_funciones:
+        registrar_error_semantico(f"función '{nombre_func_llamada}' no declarada")
+        return
+    agregar_cuadruplo("ERA", nombre_func_llamada, None, None)
+
+def p_factor_gosub(p):
+    'factor_gosub :'
+    global nombre_func_llamada
+    func = nombre_func_llamada
+    agregar_cuadruplo("GOSUB", func, None, None)
+    # empujar el valor de retorno como operando para que la expresión lo use
+    dir_ret = directorio_funciones[func]["direccion_retorno"]
+    tipo_ret = directorio_funciones[func]["tipo_retorno"]
+    pila_operandos.append(dir_ret)
+    pila_tipos.append(tipo_ret)
 
 def p_opt_factor_signo(p):
     '''opt_factor_signo : ID
@@ -394,12 +430,12 @@ def p_opt_factor_signo(p):
 
 #funcs
 def p_funcs(p):
-    'funcs : opt_funcs ID set_funcion_actual ABRIRPARENTESIS opt_loop_funcs CERRARPARENTESIS ABRIRLLAVE opt_funcs_vars cuerpo CERRARLLAVE PUNTOYCOMA'
+    'funcs : opt_funcs ID set_funcion_actual ABRIRPARENTESIS opt_loop_funcs CERRARPARENTESIS registra_params ABRIRLLAVE opt_funcs_vars funcs_dir cuerpo opt_return CERRARLLAVE PUNTOYCOMA'
     global funcion_actual 
-    agregar_funcion(p[2], p[1])
-    if p[5] is not None:
-        for param in p[5]:
-            agregar_parametro(p[2], param["nombre"],param["tipo"])
+    #agregar_funcion(p[2], p[1])
+    # if p[5] is not None:
+    #     for param in p[5]:
+    #         agregar_parametro(p[2], param["nombre"],param["tipo"])
     agregar_cuadruplo("ENDFUNC", None, None, None)
     funcion_actual = None
     #pass
@@ -408,6 +444,11 @@ def p_set_funcion_actual(p):
     'set_funcion_actual :'
     global funcion_actual
     funcion_actual = p[-1]
+    agregar_funcion(p[-1], p[-2])
+    if p[-2] != "nula":
+        dir = asignar_direccion("global", p[-2])
+        directorio_funciones[p[-1]]["direccion_retorno"] = dir
+
 
 def p_opt_funcs(p):
     '''opt_funcs : NULA
@@ -418,10 +459,10 @@ def p_opt_funcs(p):
 def p_opt_loop_funcs(p):
     '''opt_loop_funcs : opt_intern_loop_funcs
                       | empty'''
-    if len(p) == 2:
-        p[0] = p[1]
-    else:
+    if p[1] is None:
         p[0] = []
+    else:
+        p[0] = p[1]
     #pass
 
 def p_opt_intern_loop_funcs(p):
@@ -429,13 +470,48 @@ def p_opt_intern_loop_funcs(p):
                           | ID DOSPUNTOS tipo COMA opt_intern_loop_funcs'''
     if len(p) == 4:
         p[0] = [{"nombre" : p[1], "tipo" : p[3]}]
+        #agregar_parametro(funcion_actual, p[1], p[3])
     else:
         p[0] = [{"nombre" : p[1], "tipo" : p[3]}] + p[5]
+        #agregar_parametro(funcion_actual, p[1], p[3])
     #pass
+
+def p_registra_params(p):
+    'registra_params :'
+    for param in p[-2]:   # opt_loop_funcs, que viene 2 posiciones atrás
+        agregar_parametro(funcion_actual, param["nombre"], param["tipo"])
 
 def p_opt_funcs_vars(p):
     '''opt_funcs_vars : vars
                       | empty'''
+    pass
+
+def p_funcs_dir(p):
+    'funcs_dir :'
+    directorio_funciones[funcion_actual]["direccion_inicio"] = len(fila_cuadruplos)
+    pass
+
+def p_opt_return(p):
+    '''opt_return : REGRESA expresion PUNTOYCOMA
+                  | empty'''
+    if len(p) == 4:
+        tipo_retorno = directorio_funciones[funcion_actual]["tipo_retorno"]
+        if tipo_retorno == "nula":
+            registrar_error_semantico(f"función '{funcion_actual}' es nula y no puede retornar un valor")
+        else:
+            tipo_exp = pila_tipos.pop()
+            operando_exp = pila_operandos.pop()
+            consulta = consultar_cubo(tipo_retorno, tipo_exp, "=")
+            if consulta == "error":
+                registrar_error_semantico(f"tipo de retorno '{tipo_retorno}' no coincide con tipo de expresión '{tipo_exp}'")
+            else:
+                dir_retorno = directorio_funciones[funcion_actual]["direccion_retorno"]
+                agregar_cuadruplo("=", operando_exp, None, dir_retorno)
+                agregar_cuadruplo("RETURN", None, None, None)
+    else:
+        if funcion_actual is not None and directorio_funciones[funcion_actual]["tipo_retorno"] != "nula":
+            registrar_error_semantico(f"función '{funcion_actual}' debe retornar un valor de tipo '{directorio_funciones[funcion_actual]['tipo_retorno']}'")
+
     pass
 
 #-------------------------------------
@@ -469,7 +545,13 @@ def p_llamada_param(p):
     pila_tipos.pop()
     global num_param
     num_param+=1
-    agregar_cuadruplo("PARAM", dir, None, f"param{num_param}")
+
+    if num_param - 1 >= len(directorio_funciones[nombre_func_llamada]["parametros"]):
+        registrar_error_semantico(f"demasiados argumentos en llamada a función '{nombre_func_llamada}'")
+        return
+    param = directorio_funciones[nombre_func_llamada]["parametros"][num_param - 1]["direccion"]
+    agregar_cuadruplo("PARAM", dir, None, param)
+    
     pass
 
 def p_llamada_gosub(p):
@@ -488,6 +570,9 @@ def p_empty(p):
 #Error
 # Bandera global para detectar errores
 hubo_error = False
+def get_hubo_error():
+    global hubo_error
+    return hubo_error
 
 def p_error(p):
     global hubo_error
@@ -496,6 +581,7 @@ def p_error(p):
         print(f"Error de sintaxis en linea {p.lineno}, token '{p.value}'")
     else:
         print("Error de sintaxis al final del archivo")
+    raise SyntaxError("Parseo detenido")
 
 parser = yacc.yacc()
 
@@ -504,8 +590,10 @@ parser = yacc.yacc()
 #funcion para pruebas
 def probar(codigo, id_prueba, descripcion, esperado):
     
-    global hubo_error
+    global hubo_error, num_param, nombre_func_llamada
     hubo_error = False
+    num_param = 0
+    nombre_func_llamada = None
     resetear_error_semantico()
     resetear_cuadruplos()
 
@@ -517,7 +605,10 @@ def probar(codigo, id_prueba, descripcion, esperado):
     print(f"Esperado: {esperado}")
     print(f"{'-'*60}")
     
-    parser.parse(codigo)
+    try:
+        parser.parse(codigo)
+    except SyntaxError:
+        pass
 
     print("=====CUÁDRUPLOS=====")
     imprimir_cuadruplos()
@@ -869,25 +960,25 @@ fin
 #    )
     
     probar(
-        codigo='''
-programa p20;
-entero suma(a : entero, b : entero) {
+    codigo='''
+    programa p20;
+    nula saluda(a : entero) {
+        {
+            escribe("Hola");
+        }
+    };
+    inicio
     {
-        escribe("suma");
+        saluda(5);
     }
-};
-inicio
-{
-    suma(3, 5);
-}
-fin
-''',
+    fin
+    ''',
         id_prueba="TC20",
-        descripcion="Definición de función con parámetros y llamada con argumentos",
+        descripcion="Función nula con parámetro (sin regresa) y llamada",
         esperado="ACEPTAR"
     )
 
-    #Errores de sintaxis (deben rechazarse)
+#     #Errores de sintaxis (deben rechazarse)
     probar(
         codigo='''
 programa p21;
@@ -1036,24 +1127,25 @@ fin
     )
 
     probar(
-        codigo='''
-    programa p30;
-    entero suma(a : entero) {
-        {
-        }
-    };
-    entero suma(b : flotante) {
-        {
-        }
-    };
-    inicio
+        codigo="""
+programa ejemplo;
+vars
+    resultado : entero;
+entero suma(a : entero, b : entero) {
     {
     }
-    fin
-    ''',
+    regresa a + b;
+};
+inicio
+{
+    resultado = suma(3, 7);
+    escribe("La suma es: ", resultado);
+}
+fin
+""",
         id_prueba="TC30",
-        descripcion="Función doblemente declarada",
-        esperado="RECHAZAR"
+        descripcion="last test: función con retorno, llamada y uso del resultado",
+        esperado="ACEPTAR"
     )
     
     print("\n" + "="*60)

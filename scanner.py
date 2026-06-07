@@ -13,7 +13,8 @@ reservadas = {
     'haz': 'HAZ',
     'si': 'SI',
     'sino': 'SINO',
-    'nula': 'NULA'
+    'nula': 'NULA',
+    "regresa": "REGRESA"
 }
 
 #Lista de tokens
